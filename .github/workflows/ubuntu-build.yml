@@ -10,12 +10,13 @@ env:
 
 jobs:
   ros-build:
-    uses: qualcomm-qrb-ros/qrb_ros_gh_actions/.github/workflows/ubuntu-build.yml@main
+    uses: dustyheart/qrb_ros_gh_actions/.github/workflows/ubuntu-build.yml@6099d14
     with:
       # QRB ROS dependency
-      dependencies: "qualcomm-qrb-ros/qrb_ros_interfaces"
+      dependencies: ""
       ros-distro: lyrical
       # The shared workflow skips Qualcomm PPAs for Lyrical.
       env_setup_commands: |
         sudo add-apt-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
         sudo apt-get update
+        git clone --branch fix/interface-lint --single-branch https://github.com/dustyheart/qrb_ros_interfaces.git "${ROS_SRC}/qrb_ros_interfaces"
