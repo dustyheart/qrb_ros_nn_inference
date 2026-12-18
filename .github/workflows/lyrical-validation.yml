@@ -1,0 +1,69 @@
+name: Lyrical DMA and Debian validation
+on:
+  push:
+    branches: [fix/lyrical-ci-ppa]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-26.04-arm
+    container: ros:lyrical
+    steps:
+      - name: Install build tools and Qualcomm dependencies source
+        run: |
+          apt-get update
+          apt-get install -y software-properties-common git python3-bloom python3-rosdep fakeroot debhelper dh-python
+          add-apt-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
+          apt-get update
+      - uses: actions/checkout@v6.0.2
+        with:
+          path: src/qrb_ros_nn_inference
+      - uses: actions/checkout@v6.0.2
+        with:
+          repository: qualcomm-qrb-ros/qrb_ros_interfaces
+          ref: main
+          path: src/qrb_ros_interfaces
+      - name: Enable DMA examples and resolve dependencies
+        shell: bash
+        run: |
+          rm src/qrb_ros_nn_inference/test/qrb_ros_pre_process_with_dma/COLCON_IGNORE
+          rm src/qrb_ros_nn_inference/test/qrb_ros_post_process_with_dma/COLCON_IGNORE
+          curl -fLsS https://raw.githubusercontent.com/qualcomm-qrb-ros/qrb_ros_distro/main/qrb-ros-dep/qcom-distribution.yaml -o /tmp/qcom-distribution.yaml
+          printf 'yaml file:///tmp/qcom-distribution.yaml\n' > /etc/ros/rosdep/sources.list.d/30-qcom.list
+          # These two workspace packages are built and installed below before
+          # packaging their consumers; the public rosdep map is still Jazzy-only.
+          printf 'qrb_inference_manager:\n  ubuntu:\n    resolute: [ros-lyrical-qrb-inference-manager]\nqrb_ros_tensor_list_msgs:\n  ubuntu:\n    resolute: [ros-lyrical-qrb-ros-tensor-list-msgs]\n' > /tmp/local-packages.yaml
+          printf 'yaml file:///tmp/local-packages.yaml\n' > /etc/ros/rosdep/sources.list.d/00-local-packages.list
+          # Use the same user/cache as bloom instead of sudo rosdep update.
+          rosdep update
+          rosdep install -y --rosdistro lyrical --from-paths src --ignore-src
+      - name: Compile core packages and both DMA examples
+        shell: bash
+        run: |
+          source /opt/ros/lyrical/setup.bash
+          colcon build --packages-up-to qrb_ros_nn_inference qrb_ros_pre_process_with_dma qrb_ros_post_process_with_dma --parallel-workers 2
+      - name: Build and install Debian packages in dependency order
+        shell: bash
+        run: |
+          source /opt/ros/lyrical/setup.bash
+          validation_root="$PWD"
+          mkdir -p "$validation_root/debian-artifacts"
+          for package_dir in src/qrb_ros_interfaces/qrb_ros_tensor_list_msgs src/qrb_ros_nn_inference/qrb_inference_manager src/qrb_ros_nn_inference/qrb_ros_nn_inference; do
+            cd "$validation_root/$package_dir"
+            bloom-generate rosdebian --ros-distro lyrical
+            fakeroot debian/rules binary -j2
+            for package_file in ../*.deb; do
+              dpkg -i "$package_file"
+              mv "$package_file" "$validation_root/debian-artifacts/"
+            done
+            for debug_file in ../*.ddeb; do
+              [ ! -f "$debug_file" ] || mv "$debug_file" "$validation_root/debian-artifacts/"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lyrical-validation
+          path: |
+            log
+            debian-artifacts
