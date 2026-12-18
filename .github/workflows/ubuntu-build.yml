@@ -10,7 +10,7 @@ env:
 
 jobs:
   ros-build:
-    uses: dustyheart/qrb_ros_gh_actions/.github/workflows/ubuntu-build.yml@6099d14
+    uses: dustyheart/qrb_ros_gh_actions/.github/workflows/ubuntu-build.yml@6099d14ff348a2e26c4163fdec5d050015cdd257
     with:
       # QRB ROS dependency
       dependencies: ""
